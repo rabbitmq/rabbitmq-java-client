@@ -740,6 +740,7 @@
               <supportIncrementalBuild>true</supportIncrementalBuild>
               <instructions>
                 <Export-Package>com.rabbitmq*</Export-Package>
+                <Import-Package>io.netty.*;resolution:=optional,*</Import-Package>
                 <Bundle-SymbolicName>com.rabbitmq.client</Bundle-SymbolicName>
                 <Specification-Title>AMQP</Specification-Title>
                 <Specification-Version>0.9.1</Specification-Version>
