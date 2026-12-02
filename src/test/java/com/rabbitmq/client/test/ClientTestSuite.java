@@ -64,6 +64,7 @@ import org.junit.platform.suite.api.Suite;
     ChannelAsyncCompletableFutureTest.class,
     RecoveryDelayHandlerTest.class,
     FrameBuilderTest.class,
+    SslEngineFrameBuilderTest.class,
     PropertyFileInitialisationTest.class,
     ClientVersionTest.class,
     TestUtilsTest.class,

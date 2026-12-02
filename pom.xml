@@ -835,6 +835,7 @@
               <include>src/test/java/com/rabbitmq/client/test/ByteBufferPublishTest.java</include>
               <include>src/test/java/com/rabbitmq/client/test/InboundFrameMax.java</include>
               <include>src/test/java/com/rabbitmq/client/impl/ValueReaderTest.java</include>
+              <include>src/test/java/com/rabbitmq/client/test/SslEngineFrameBuilderTest.java</include>
             </includes>
             <googleJavaFormat>
               <version>${google-java-format.version}</version>

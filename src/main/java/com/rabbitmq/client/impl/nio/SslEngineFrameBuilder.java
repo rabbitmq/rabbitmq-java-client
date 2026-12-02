@@ -60,7 +60,7 @@ public class SslEngineFrameBuilder extends FrameBuilder {
                         if (applicationBuffer.hasRemaining()) {
                             return true;
                         }
-                        applicationBuffer.clear();
+                        // no application data (e.g. TLS 1.3 NewSessionTicket), keep the buffer empty
                         break;
                     case BUFFER_OVERFLOW:
                         throw new SSLException("buffer overflow in read");
