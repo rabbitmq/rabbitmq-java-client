@@ -27,6 +27,8 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static com.rabbitmq.client.test.TestUtils.currentVersion;
@@ -145,6 +147,25 @@ public class BrokerTestCase {
             }
             connection = null;
         }
+    }
+
+    // Recent brokers close the user's connections asynchronously when their permissions change,
+    // older brokers do not, so wait for a closure for a bounded time before reconnecting.
+    protected void rabbitmqctlAndReconnect(String command)
+            throws IOException, TimeoutException {
+        CountDownLatch closedLatch = new CountDownLatch(1);
+        connection.addShutdownListener(cause -> closedLatch.countDown());
+        Host.rabbitmqctl(command);
+        try {
+            closedLatch.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+        }
+        closeChannel();
+        closeConnection();
+        openConnection();
+        openChannel();
     }
 
     public void openChannel()
