@@ -243,12 +243,11 @@ public class Permissions extends BrokerTestCase {
   }
 
   @Test
-  public void noAccess() throws IOException, InterruptedException {
-    rabbitmqctl(
+  public void noAccess() throws IOException, TimeoutException {
+    rabbitmqctlAndReconnect(
         format(
             "set_permissions -p %s %s %s %s %s",
             TEST_VHOST, TEST_USER, NO_PERMISSIONS, NO_PERMISSIONS, NO_PERMISSIONS));
-    Thread.sleep(2000);
 
     assertAccessRefused(_e -> channel.queueDeclare());
     assertAccessRefused(_e -> channel.queueDeclare("justaqueue", true, false, true, null));

@@ -52,8 +52,8 @@ public class TopicPermissions extends BrokerTestCase {
         channel.exchangeDeclare(noneTopicExchange, BuiltinExchangeType.DIRECT);
 
         LOGGER.debug("Setting permissions");
-        Host.rabbitmqctl("set_topic_permissions -p / guest " + protectedTopic + " \"^{username}\" \"^{username}\"");
-        Host.rabbitmqctl("set_topic_permissions -p / guest " + noneTopicExchange + " \"^{username}\" \"^{username}\"");
+        rabbitmqctlAndReconnect("set_topic_permissions -p / guest " + protectedTopic + " \"^{username}\" \"^{username}\"");
+        rabbitmqctlAndReconnect("set_topic_permissions -p / guest " + noneTopicExchange + " \"^{username}\" \"^{username}\"");
     }
 
     @Override
