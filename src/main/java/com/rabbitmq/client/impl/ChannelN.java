@@ -618,12 +618,18 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
             signal.initCause(cause);
         }
 
+        // the I/O thread reads the close-ok, so it must not block waiting for it
+        boolean sync = !getConnection().isInIoLoopThread();
         AtomicBoolean finishProcessShutdownSignalCalled = new AtomicBoolean(false);
         BlockingRpcContinuation<AMQCommand> k = new BlockingRpcContinuation<AMQCommand>(){
             @Override
             public AMQCommand transformReply(AMQCommand command) {
-                if (finishProcessShutdownSignalCalled.compareAndSet(false, true)) {
-                    ChannelN.this.finishProcessShutdownSignal();
+                if (sync) {
+                    if (finishProcessShutdownSignalCalled.compareAndSet(false, true)) {
+                        ChannelN.this.finishProcessShutdownSignal();
+                    }
+                } else {
+                    finishCloseOnce(finishProcessShutdownSignalCalled);
                 }
                 return command;
             }};
@@ -643,8 +649,10 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
             // we wait for the reply. We ignore the result.
             // (It's NOT always close-ok.)
             notify = true;
-            int closeTimeout = _rpcTimeout == NO_RPC_TIMEOUT ? 10000 : _rpcTimeout;
-            k.getReply(closeTimeout);
+            if (sync) {
+                int closeTimeout = _rpcTimeout == NO_RPC_TIMEOUT ? 10000 : _rpcTimeout;
+                k.getReply(closeTimeout);
+            }
         } catch (TimeoutException ise) {
             if (!abort)
                 throw ise;
@@ -655,21 +663,25 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
             if (!abort)
                 throw ioe;
         } finally {
-            if (finishProcessShutdownSignalCalled.compareAndSet(false, true)) {
-                try {
-                    ChannelN.this.finishProcessShutdownSignal();
-                } catch (Exception e) {
-                    LOGGER.info("Error while processing shutdown signal: {}", e.getMessage());
+            // without waiting, clean-up runs on close-ok to avoid early channel number reuse
+            boolean cleanUpOnCloseOk = !sync && notify;
+            if (!cleanUpOnCloseOk) {
+                if (finishProcessShutdownSignalCalled.compareAndSet(false, true)) {
+                    try {
+                        ChannelN.this.finishProcessShutdownSignal();
+                    } catch (Exception e) {
+                        LOGGER.info("Error while processing shutdown signal: {}", e.getMessage());
+                    }
                 }
-            }
-            if (abort || notify) {
-                // Now we know everything's been cleaned up and there should
-                // be no more surprises arriving on the wire. Release the
-                // channel number, and dissociate this ChannelN instance from
-                // our connection so that any further frames inbound on this
-                // channel can be caught as the errors they are.
-                releaseChannel();
-                notifyListeners();
+                if (abort || notify) {
+                    // Now we know everything's been cleaned up and there should
+                    // be no more surprises arriving on the wire. Release the
+                    // channel number, and dissociate this ChannelN instance from
+                    // our connection so that any further frames inbound on this
+                    // channel can be caught as the errors they are.
+                    releaseChannel();
+                    notifyListeners();
+                }
             }
         }
     }
@@ -690,21 +702,10 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
         ShutdownSignalException signal = new ShutdownSignalException(false, false, reason, this);
         signal.initCause(e);
         AtomicBoolean finished = new AtomicBoolean(false);
-        Runnable finishClose = () -> {
-            if (finished.compareAndSet(false, true)) {
-                try {
-                    finishProcessShutdownSignal();
-                } catch (Exception ex) {
-                    LOGGER.info("Error while processing shutdown signal: {}", ex.getMessage());
-                }
-                releaseChannel();
-                notifyListeners();
-            }
-        };
         BlockingRpcContinuation<AMQCommand> k = new BlockingRpcContinuation<AMQCommand>() {
             @Override
             public AMQCommand transformReply(AMQCommand command) {
-                finishClose.run();
+                finishCloseOnce(finished);
                 return command;
             }
         };
@@ -719,9 +720,21 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
             quiescingRpc(reason, k);
         } catch (Exception ex) {
             LOGGER.warn("Error while closing channel after RPC timeout: {}", ex.getMessage());
-            finishClose.run();
+            finishCloseOnce(finished);
         } finally {
             _channelLock.unlock();
+        }
+    }
+
+    private void finishCloseOnce(AtomicBoolean finished) {
+        if (finished.compareAndSet(false, true)) {
+            try {
+                finishProcessShutdownSignal();
+            } catch (Exception e) {
+                LOGGER.info("Error while processing shutdown signal: {}", e.getMessage());
+            }
+            releaseChannel();
+            notifyListeners();
         }
     }
 
