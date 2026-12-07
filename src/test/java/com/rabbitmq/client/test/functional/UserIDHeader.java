@@ -16,6 +16,7 @@
 package com.rabbitmq.client.test.functional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
@@ -26,6 +27,7 @@ import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
 import com.rabbitmq.client.GetResponse;
 import com.rabbitmq.client.RecoverableConnection;
+import com.rabbitmq.client.impl.ExternalMechanism;
 import org.junit.jupiter.api.Test;
 
 import com.rabbitmq.client.AMQP;
@@ -106,6 +108,22 @@ public class UserIDHeader extends BrokerTestCase {
                 ch.queueDelete(q);
             }
         }
+    }
+
+    @Test public void userIdFromUsernameFailsWithEmptyUsername() {
+        ConnectionFactory cf = TestUtils.connectionFactory().setUserIdFromUsername(true);
+        cf.setUsername("");
+        assertThatThrownBy(cf::newConnection)
+            .isInstanceOf(IOException.class)
+            .hasMessageContaining("empty username");
+    }
+
+    @Test public void userIdFromUsernameFailsWithExternalMechanism() {
+        ConnectionFactory cf = TestUtils.connectionFactory().setUserIdFromUsername(true);
+        cf.setSaslConfig(mechanisms -> new ExternalMechanism());
+        assertThatThrownBy(cf::newConnection)
+            .isInstanceOf(IOException.class)
+            .hasMessageContaining("EXTERNAL");
     }
 
     @Test public void userIdNotSetByDefault() throws IOException {
