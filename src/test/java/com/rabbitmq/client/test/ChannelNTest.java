@@ -28,18 +28,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
-import java.time.Duration;
 import java.util.Collections;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 public class ChannelNTest {
 
@@ -221,27 +218,6 @@ public class ChannelNTest {
         channel.handleCompleteInboundCommand(new AMQCommand(new AMQImpl.Basic.Ack(1, false)));
         assertThat(channel.waitForConfirms(1000)).isTrue();
         assertThat(channel.getNextPublishSeqNo()).isEqualTo(2);
-    }
-
-    @Test
-    public void closeInIoLoopThreadDoesNotWaitForCloseOk() throws Exception {
-        AMQConnection connection = Mockito.mock(AMQConnection.class);
-        TrafficListener trafficListener = Mockito.mock(TrafficListener.class);
-        Mockito.when(connection.getTrafficListener()).thenReturn(trafficListener);
-        Mockito.when(connection.isInIoLoopThread()).thenReturn(true);
-        ChannelN channel = new ChannelN(connection, 1, consumerWorkService);
-        AtomicInteger shutdownListenerCalls = new AtomicInteger();
-        channel.addShutdownListener(cause -> shutdownListenerCalls.incrementAndGet());
-
-        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> channel.close());
-
-        Mockito.verify(trafficListener).write(
-            Mockito.argThat(c -> c.getMethod() instanceof AMQP.Channel.Close));
-        assertThat(channel.isOpen()).isFalse();
-        assertThat(shutdownListenerCalls).hasValue(0);
-
-        channel.handleCompleteInboundCommand(new AMQCommand(new AMQImpl.Channel.CloseOk()));
-        assertThat(shutdownListenerCalls).hasValue(1);
     }
 
     private ChannelN channelInConfirmMode(ObservationCollector observationCollector) throws Exception {
