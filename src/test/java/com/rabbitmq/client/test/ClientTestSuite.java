@@ -81,7 +81,11 @@ import org.junit.platform.suite.api.Suite;
     ConnectionTest.class,
     TlsUtilsTest.class,
     ChannelNTest.class,
+<<<<<<< HEAD
     ValueWriterTest.class,
+=======
+    ChannelNCloseTest.class,
+>>>>>>> 71f4e3f (Close channel without waiting for close-ok in separate method)
     RefreshProtectedCredentialsProviderTest.class,
     DefaultCredentialsRefreshServiceTest.class,
     OAuth2ClientCredentialsGrantCredentialsProviderTest.class,
