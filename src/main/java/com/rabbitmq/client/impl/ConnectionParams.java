@@ -62,6 +62,8 @@ public class ConnectionParams {
 
     private TrafficListener trafficListener;
 
+    private boolean userIdFromUsername;
+
     private CredentialsRefreshService credentialsRefreshService;
 
     private int maxInboundMessageBodySize;
@@ -290,6 +292,14 @@ public class ConnectionParams {
 
     public TrafficListener getTrafficListener() {
         return trafficListener;
+    }
+
+    public void setUserIdFromUsername(boolean userIdFromUsername) {
+        this.userIdFromUsername = userIdFromUsername;
+    }
+
+    public boolean isUserIdFromUsername() {
+        return userIdFromUsername;
     }
 
     public void setCredentialsRefreshService(CredentialsRefreshService credentialsRefreshService) {

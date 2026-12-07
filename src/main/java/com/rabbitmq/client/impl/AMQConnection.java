@@ -34,6 +34,7 @@ import java.net.SocketTimeoutException;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.UnaryOperator;
 
 final class Copyright {
     final static String COPYRIGHT="Copyright (c) 2007-2024 Broadcom Inc. and/or its subsidiaries.";
@@ -150,6 +151,7 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
     private final boolean channelShouldCheckRpcResponseType;
     private final TrafficListener trafficListener;
     private final CredentialsRefreshService credentialsRefreshService;
+    private final boolean userIdFromUsername;
 
     /* State modified after start - all volatile */
 
@@ -163,6 +165,7 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
     private volatile ChannelManager _channelManager;
     /** Saved server properties field from connection.start */
     private volatile Map<String, Object> _serverProperties;
+    private volatile UnaryOperator<AMQP.BasicProperties> publishPropertiesPostProcessor = UnaryOperator.identity();
     private final int maxInboundMessageBodySize;
 
     /**
@@ -265,6 +268,7 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
         this.channelShouldCheckRpcResponseType = params.channelShouldCheckRpcResponseType();
 
         this.trafficListener = params.getTrafficListener() == null ? TrafficListener.NO_OP : params.getTrafficListener();
+        this.userIdFromUsername = params.isUserIdFromUsername();
 
         this.credentialsRefreshService = params.getCredentialsRefreshService();
 
@@ -426,7 +430,14 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
                     throw new PossibleAuthenticationFailureException(e);
                 }
             } while (connTune == null);
+<<<<<<< HEAD
         } catch (TimeoutException te) {
+=======
+            if (this.userIdFromUsername) {
+                this.publishPropertiesPostProcessor = userIdSetter(username);
+            }
+        } catch (TimeoutException | IOException te) {
+>>>>>>> 4c82dcd (feat: Add option to set user ID of published messages from username)
             _frameHandler.close();
             throw te;
         } catch (ShutdownSignalException sse) {
@@ -1275,6 +1286,14 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
 
     public TrafficListener getTrafficListener() {
         return trafficListener;
+    }
+
+    public UnaryOperator<AMQP.BasicProperties> getPublishPropertiesPostProcessor() {
+        return publishPropertiesPostProcessor;
+    }
+
+    private static UnaryOperator<AMQP.BasicProperties> userIdSetter(String username) {
+        return props -> props.getUserId() == null ? props.builder().userId(username).build() : props;
     }
 
     int getMaxInboundMessageBodySize() {

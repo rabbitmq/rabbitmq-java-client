@@ -244,6 +244,22 @@ public class ChannelNTest {
         assertThat(channel.getNextPublishSeqNo()).isEqualTo(2);
     }
 
+    @Test
+    public void publishAppliesPropertiesPostProcessorOfConnection() throws Exception {
+        AMQConnection connection = Mockito.mock(AMQConnection.class);
+        TrafficListener trafficListener = Mockito.mock(TrafficListener.class);
+        Mockito.when(connection.getTrafficListener()).thenReturn(trafficListener);
+        Mockito.when(connection.getPublishPropertiesPostProcessor())
+            .thenReturn(props -> props.builder().userId("bob").build());
+        ChannelN channel = new ChannelN(connection, 1, consumerWorkService);
+
+        channel.basicPublish("", "q", null, new byte[0]);
+
+        Mockito.verify(trafficListener).write(Mockito.argThat(c ->
+            c.getMethod() instanceof AMQP.Basic.Publish
+                && "bob".equals(((AMQP.BasicProperties) c.getContentHeader()).getUserId())));
+    }
+
     private ChannelN channelInConfirmMode(ObservationCollector observationCollector) throws Exception {
         AMQConnection connection = Mockito.mock(AMQConnection.class);
         TrafficListener trafficListener = Mockito.mock(TrafficListener.class);

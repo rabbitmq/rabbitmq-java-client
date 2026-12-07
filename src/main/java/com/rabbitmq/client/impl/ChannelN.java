@@ -35,6 +35,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.UnaryOperator;
 
 /**
  * Main interface to AMQP protocol functionality. Public API -
@@ -100,6 +101,7 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
 
     protected final MetricsCollector metricsCollector;
     private final ObservationCollector observationCollector;
+    private final UnaryOperator<BasicProperties> publishPropertiesPostProcessor;
 
     /**
      * Construct a new channel on the given connection with the given
@@ -133,6 +135,8 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
         this.dispatcher = new ConsumerDispatcher(connection, this, workService);
         this.metricsCollector = metricsCollector;
         this.observationCollector = observationCollector;
+        UnaryOperator<BasicProperties> postProcessor = connection.getPublishPropertiesPostProcessor();
+        this.publishPropertiesPostProcessor = postProcessor == null ? UnaryOperator.identity() : postProcessor;
     }
 
     /**
@@ -863,6 +867,7 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
         if (props == null) {
             props = MessageProperties.MINIMAL_BASIC;
         }
+        props = this.publishPropertiesPostProcessor.apply(props);
         AMQP.Basic.Publish publish = new Basic.Publish.Builder()
                 .exchange(exchange)
                 .routingKey(routingKey)

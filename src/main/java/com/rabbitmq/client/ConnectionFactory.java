@@ -233,6 +233,8 @@ public class ConnectionFactory implements Cloneable {
    */
   private TrafficListener trafficListener = TrafficListener.NO_OP;
 
+  private boolean userIdFromUsername;
+
   private CredentialsRefreshService credentialsRefreshService;
 
   /**
@@ -1685,6 +1687,7 @@ public class ConnectionFactory implements Cloneable {
     result.setTopologyRecoveryRetryHandler(topologyRecoveryRetryHandler);
     result.setRecoveredQueueNameSupplier(recoveredQueueNameSupplier);
     result.setTrafficListener(trafficListener);
+    result.setUserIdFromUsername(userIdFromUsername);
     result.setCredentialsRefreshService(credentialsRefreshService);
     result.setMaxInboundMessageBodySize(maxInboundMessageBodySize);
     return result;
@@ -2065,6 +2068,7 @@ public class ConnectionFactory implements Cloneable {
     this.trafficListener = trafficListener;
   }
 
+<<<<<<< HEAD
   public static int ensureUnsignedShort(int value) {
     if (value < 0) {
       return 0;
@@ -2072,6 +2076,174 @@ public class ConnectionFactory implements Cloneable {
       return MAX_UNSIGNED_SHORT;
     } else {
       return value;
+=======
+  /**
+   * When set to true, the user ID of published messages is set to the connection username, unless
+   * already set. Default is false.
+   *
+   * @param userIdFromUsername
+   */
+  public ConnectionFactory setUserIdFromUsername(boolean userIdFromUsername) {
+    this.userIdFromUsername = userIdFromUsername;
+    return this;
+  }
+
+  private ConnectionFactory useNetty() {
+    this.netty = true;
+    return this;
+  }
+
+  /**
+   * Activate and configure Netty for the IO layer.
+   *
+   * @return Netty configuration
+   * @since 5.27.0
+   */
+  public NettyConfiguration netty() {
+    useNetty();
+    if (this.nettyConf == null) {
+      this.nettyConf = new NettyConfiguration(this);
+    }
+    return this.nettyConf;
+  }
+
+  /**
+   * Helper class to configure Netty.
+   *
+   * @since 5.27.0
+   */
+  public static final class NettyConfiguration {
+
+    private final ConnectionFactory cf;
+    private EventLoopGroup eventLoopGroup;
+    private Consumer<io.netty.channel.Channel> channelCustomizer = ch -> {};
+    private Consumer<Bootstrap> bootstrapCustomizer = b -> {};
+    private Function<String, SslContext> sslContextFactory;
+    private Duration enqueuingTimeout = Duration.ofSeconds(10);
+
+    private NettyConfiguration(ConnectionFactory cf) {
+      this.cf = cf;
+    }
+
+    private NettyConfiguration copy(ConnectionFactory cf) {
+      NettyConfiguration copy = new NettyConfiguration(cf);
+      copy.eventLoopGroup = this.eventLoopGroup;
+      copy.channelCustomizer = this.channelCustomizer;
+      copy.bootstrapCustomizer = this.bootstrapCustomizer;
+      copy.sslContextFactory = this.sslContextFactory;
+      copy.enqueuingTimeout = this.enqueuingTimeout;
+      return copy;
+    }
+
+    /**
+     * Set the {@link io.netty.channel.EventLoopGroup} shared by all the connections created with
+     * this connection factory.
+     *
+     * <p>A connection uses a one-thread NIO event loop group if none is provided. It disposes it
+     * when it closes itself.
+     *
+     * <p>It is recommended to set an event loop group with an appropriate number of threads if
+     * connection factory is meant to create a significant number of connections.
+     *
+     * <p>It is the developer's responsibility to close the event loop group they provide.
+     *
+     * @param eventLoopGroup the event loop group to use
+     * @return this configuration instance
+     */
+    public NettyConfiguration eventLoopGroup(EventLoopGroup eventLoopGroup) {
+      this.eventLoopGroup = eventLoopGroup;
+      return this;
+    }
+
+    /**
+     * An extension point to customize Netty's {@link io.netty.channel.Channel}s used for
+     * connections.
+     *
+     * @param channelCustomizer the customization callback
+     * @return this configuration instance
+     */
+    public NettyConfiguration channelCustomizer(
+        Consumer<io.netty.channel.Channel> channelCustomizer) {
+      this.channelCustomizer = channelCustomizer;
+      return this;
+    }
+
+    /**
+     * An extension point to customize Netty's {@link Bootstrap}s used to configure connections.
+     *
+     * @param bootstrapCustomizer the bootstrap customization callback
+     * @return this configuration instance
+     */
+    public NettyConfiguration bootstrapCustomizer(Consumer<Bootstrap> bootstrapCustomizer) {
+      this.bootstrapCustomizer = bootstrapCustomizer;
+      return this;
+    }
+
+    /**
+     * Netty {@link SslContext} for TLS connections.
+     *
+     * <p>Use {@link SslContextBuilder#forClient()} to configure and create an instance.
+     *
+     * @param sslContext the SSL context
+     * @return this configuration instance
+     */
+    public NettyConfiguration sslContext(SslContext sslContext) {
+      this.sslContextFactory = name -> sslContext;
+      return this;
+    }
+
+    /**
+     * A factory to create {@link io.netty.handler.ssl.SslContext} depending on the connection name.
+     *
+     * @param sslContextFactory the factory
+     * @return this configuration instance
+     */
+    public NettyConfiguration sslContextFactory(Function<String, SslContext> sslContextFactory) {
+      this.sslContextFactory = sslContextFactory;
+      return this;
+    }
+
+    /**
+     * Set the timeout to enqueue outbound frames.
+     *
+     * <p>Default is 10 seconds.
+     *
+     * @param enqueuingTimeout the enqueuing timeout
+     * @return this configuration instance
+     */
+    public NettyConfiguration enqueuingTimeout(Duration enqueuingTimeout) {
+      this.enqueuingTimeout = enqueuingTimeout;
+      return this;
+    }
+
+    /**
+     * Configure TLS without any certificate or hostname verification.
+     *
+     * <p><strong>DO NOT USE IN PRODUCTION.</strong> This disables all server authentication and
+     * provides no protection against man-in-the-middle attacks. Use only in local development or CI
+     * environments where the broker identity is not sensitive.
+     */
+    public NettyConfiguration useTlsWithNoVerification() throws Exception {
+      logTlsNoVerificationWarning();
+      return sslContext(
+          SslContextBuilder.forClient()
+              .trustManager(new TrustEverythingTrustManager())
+              .endpointIdentificationAlgorithm(null)
+              .build());
+    }
+
+    /**
+     * Go back to the connection factory.
+     *
+     * @return the connection factory
+     */
+    public ConnectionFactory connectionFactory() {
+      return this.cf;
+    }
+
+    private boolean isTls() {
+      return this.sslContextFactory != null;
+>>>>>>> 4c82dcd (feat: Add option to set user ID of published messages from username)
     }
   }
 
