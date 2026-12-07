@@ -399,6 +399,12 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
                 }
             }
 
+            if (this.userIdFromUsername
+                && ("EXTERNAL".equals(sm.getName()) || username == null || username.isEmpty())) {
+                throw new IOException("Cannot set user ID of published messages from username " +
+                                      "with the EXTERNAL mechanism or an empty username");
+            }
+
             LongString challenge = null;
             LongString response = sm.handleChallenge(null, username, password);
 
@@ -1293,7 +1299,14 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
     }
 
     private static UnaryOperator<AMQP.BasicProperties> userIdSetter(String username) {
-        return props -> props.getUserId() == null ? props.builder().userId(username).build() : props;
+        AMQP.BasicProperties minimalBasicWithUserId =
+            MessageProperties.MINIMAL_BASIC.builder().userId(username).build();
+        return props -> {
+            if (props == MessageProperties.MINIMAL_BASIC) {
+                return minimalBasicWithUserId;
+            }
+            return props.getUserId() == null ? props.builder().userId(username).build() : props;
+        };
     }
 
     int getMaxInboundMessageBodySize() {
