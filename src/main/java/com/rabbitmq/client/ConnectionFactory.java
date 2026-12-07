@@ -224,6 +224,8 @@ public class ConnectionFactory implements Cloneable {
    */
   private TrafficListener trafficListener = TrafficListener.NO_OP;
 
+  private boolean userIdFromUsername;
+
   private CredentialsRefreshService credentialsRefreshService;
 
   /**
@@ -1487,6 +1489,7 @@ public class ConnectionFactory implements Cloneable {
     result.setTopologyRecoveryRetryHandler(topologyRecoveryRetryHandler);
     result.setRecoveredQueueNameSupplier(recoveredQueueNameSupplier);
     result.setTrafficListener(trafficListener);
+    result.setUserIdFromUsername(userIdFromUsername);
     result.setCredentialsRefreshService(credentialsRefreshService);
     result.setMaxInboundMessageBodySize(maxInboundMessageBodySize);
     return result;
@@ -1906,6 +1909,17 @@ public class ConnectionFactory implements Cloneable {
    */
   public ConnectionFactory setTrafficListener(TrafficListener trafficListener) {
     this.trafficListener = trafficListener;
+    return this;
+  }
+
+  /**
+   * When set to true, the user ID of published messages is set to the connection username, unless
+   * already set. Default is false.
+   *
+   * @param userIdFromUsername
+   */
+  public ConnectionFactory setUserIdFromUsername(boolean userIdFromUsername) {
+    this.userIdFromUsername = userIdFromUsername;
     return this;
   }
 
