@@ -638,11 +638,17 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
                 return command;
             }};
         boolean notify = false;
+        boolean alreadyClosed = false;
         try {
             // Synchronize the block below to avoid race conditions in case
             // connection wants to send Connection-CloseOK
             _channelLock.lock();
             try {
+                alreadyClosed = initiatedByApplication && !isOpen();
+                if (alreadyClosed) {
+                    // the outstanding RPC can be the continuation of a pending close, it must not be consumed
+                    throw new AlreadyClosedException(getCloseReason());
+                }
                 startProcessShutdownSignal(signal, !initiatedByApplication, true);
                 quiescingRpc(reason, k);
             } finally {
@@ -665,14 +671,14 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
             if (!abort)
                 throw ioe;
         } finally {
-            if (finishProcessShutdownSignalCalled.compareAndSet(false, true)) {
+            if (!alreadyClosed && finishProcessShutdownSignalCalled.compareAndSet(false, true)) {
                 try {
                     ChannelN.this.finishProcessShutdownSignal();
                 } catch (Exception e) {
                     LOGGER.info("Error while processing shutdown signal: {}", e.getMessage());
                 }
             }
-            if (abort || notify) {
+            if (!alreadyClosed && (abort || notify)) {
                 // Now we know everything's been cleaned up and there should
                 // be no more surprises arriving on the wire. Release the
                 // channel number, and dissociate this ChannelN instance from
@@ -702,9 +708,15 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
             }
         };
         boolean closeSent = false;
+        boolean alreadyClosed = false;
         try {
             _channelLock.lock();
             try {
+                alreadyClosed = initiatedByApplication && !isOpen();
+                if (alreadyClosed) {
+                    // the outstanding RPC can be the continuation of a pending close, it must not be consumed
+                    throw new AlreadyClosedException(getCloseReason());
+                }
                 startProcessShutdownSignal(signal, !initiatedByApplication, true);
                 quiescingRpc(reason, k);
             } finally {
@@ -715,7 +727,7 @@ public class ChannelN extends AMQChannel implements com.rabbitmq.client.Channel 
             if (!abort)
                 throw e;
         } finally {
-            if (!closeSent && finished.compareAndSet(false, true)) {
+            if (!closeSent && !alreadyClosed && finished.compareAndSet(false, true)) {
                 finishProcessShutdownSignalQuietly();
                 if (abort) {
                     releaseChannel();

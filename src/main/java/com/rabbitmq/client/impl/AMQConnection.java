@@ -1261,7 +1261,7 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
         }
     }
 
-    public boolean isInIoLoopThread() {
+    boolean isInIoLoopThread() {
         return Thread.currentThread() == ioLoopThread;
     }
 
