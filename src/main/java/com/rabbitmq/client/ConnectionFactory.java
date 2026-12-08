@@ -1921,7 +1921,7 @@ public class ConnectionFactory implements Cloneable {
    *
    * @param userIdFromUsername whether to set the user ID of published messages
    * @see <a href="https://www.rabbitmq.com/docs/validated-user-id">Validated User-ID</a>
-   * @since 6.0.0
+   * @since 5.39.0
    */
   public ConnectionFactory setUserIdFromUsername(boolean userIdFromUsername) {
     this.userIdFromUsername = userIdFromUsername;
