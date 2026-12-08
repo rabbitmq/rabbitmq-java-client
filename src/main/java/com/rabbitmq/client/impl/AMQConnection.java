@@ -436,14 +436,10 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
                     throw new PossibleAuthenticationFailureException(e);
                 }
             } while (connTune == null);
-<<<<<<< HEAD
-        } catch (TimeoutException te) {
-=======
             if (this.userIdFromUsername) {
                 this.publishPropertiesPostProcessor = userIdSetter(username);
             }
         } catch (TimeoutException | IOException te) {
->>>>>>> 4c82dcd (feat: Add option to set user ID of published messages from username)
             _frameHandler.close();
             throw te;
         } catch (ShutdownSignalException sse) {

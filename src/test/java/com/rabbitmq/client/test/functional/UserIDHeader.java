@@ -65,7 +65,8 @@ public class UserIDHeader extends BrokerTestCase {
     }
 
     @Test public void userIdFromUsername() throws Exception {
-        ConnectionFactory cf = TestUtils.connectionFactory().setUserIdFromUsername(true);
+        ConnectionFactory cf = TestUtils.connectionFactory();
+        cf.setUserIdFromUsername(true);
         try (Connection c = cf.newConnection()) {
             Channel ch = c.createChannel();
             String q = ch.queueDeclare().getQueue();
@@ -81,7 +82,8 @@ public class UserIDHeader extends BrokerTestCase {
 
     @Test public void userIdFromUsernameKeepsUserIdAlreadySet() throws Exception {
         Host.rabbitmqctl("set_user_tags guest administrator impersonator");
-        ConnectionFactory cf = TestUtils.connectionFactory().setUserIdFromUsername(true);
+        ConnectionFactory cf = TestUtils.connectionFactory();
+        cf.setUserIdFromUsername(true);
         try (Connection c = cf.newConnection()) {
             Channel ch = c.createChannel();
             String q = ch.queueDeclare().getQueue();
@@ -93,9 +95,9 @@ public class UserIDHeader extends BrokerTestCase {
     }
 
     @Test public void userIdFromUsernameAfterRecovery() throws Exception {
-        ConnectionFactory cf = TestUtils.connectionFactory()
-            .setUserIdFromUsername(true)
-            .setNetworkRecoveryInterval(100);
+        ConnectionFactory cf = TestUtils.connectionFactory();
+        cf.setUserIdFromUsername(true);
+        cf.setNetworkRecoveryInterval(100);
         cf.setAutomaticRecoveryEnabled(true);
         try (Connection c = cf.newConnection(generateConnectionName())) {
             Channel ch = c.createChannel();
@@ -107,7 +109,8 @@ public class UserIDHeader extends BrokerTestCase {
     }
 
     @Test public void userIdFromUsernameFailsWithEmptyUsername() {
-        ConnectionFactory cf = TestUtils.connectionFactory().setUserIdFromUsername(true);
+        ConnectionFactory cf = TestUtils.connectionFactory();
+        cf.setUserIdFromUsername(true);
         cf.setUsername("");
         assertThatThrownBy(cf::newConnection)
             .isInstanceOf(IOException.class)
@@ -115,7 +118,8 @@ public class UserIDHeader extends BrokerTestCase {
     }
 
     @Test public void userIdFromUsernameFailsWithExternalMechanism() {
-        ConnectionFactory cf = TestUtils.connectionFactory().setUserIdFromUsername(true);
+        ConnectionFactory cf = TestUtils.connectionFactory();
+        cf.setUserIdFromUsername(true);
         cf.setSaslConfig(mechanisms -> new ExternalMechanism());
         assertThatThrownBy(cf::newConnection)
             .isInstanceOf(IOException.class)
