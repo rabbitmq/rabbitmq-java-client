@@ -1156,7 +1156,7 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
                       boolean abort)
         throws IOException
     {
-        boolean sync = !(Thread.currentThread() == ioLoopThread);
+        boolean sync = !isInIoLoopThread();
 
         try {
             AMQP.Connection.Close reason =
@@ -1251,6 +1251,10 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
         if (this.ioLoopThreadSet.compareAndSet(false, true)) {
             this.ioLoopThread = thread;
         }
+    }
+
+    boolean isInIoLoopThread() {
+        return Thread.currentThread() == ioLoopThread;
     }
 
     public int getChannelRpcTimeout() {
