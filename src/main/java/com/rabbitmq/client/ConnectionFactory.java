@@ -233,6 +233,8 @@ public class ConnectionFactory implements Cloneable {
    */
   private TrafficListener trafficListener = TrafficListener.NO_OP;
 
+  private boolean userIdFromUsername;
+
   private CredentialsRefreshService credentialsRefreshService;
 
   /**
@@ -1685,6 +1687,7 @@ public class ConnectionFactory implements Cloneable {
     result.setTopologyRecoveryRetryHandler(topologyRecoveryRetryHandler);
     result.setRecoveredQueueNameSupplier(recoveredQueueNameSupplier);
     result.setTrafficListener(trafficListener);
+    result.setUserIdFromUsername(userIdFromUsername);
     result.setCredentialsRefreshService(credentialsRefreshService);
     result.setMaxInboundMessageBodySize(maxInboundMessageBodySize);
     return result;
@@ -2063,6 +2066,21 @@ public class ConnectionFactory implements Cloneable {
    */
   public void setTrafficListener(TrafficListener trafficListener) {
     this.trafficListener = trafficListener;
+  }
+
+  /**
+   * When set to true, the user ID of published messages is set to the connection username, unless
+   * already set. Default is false.
+   *
+   * <p>Only for authentication mechanisms where the username is the broker identity (e.g. PLAIN).
+   * Opening a connection fails with the EXTERNAL mechanism or an empty username (e.g. OAuth 2).
+   *
+   * @param userIdFromUsername whether to set the user ID of published messages
+   * @see <a href="https://www.rabbitmq.com/docs/validated-user-id">Validated User-ID</a>
+   * @since 5.39.0
+   */
+  public void setUserIdFromUsername(boolean userIdFromUsername) {
+    this.userIdFromUsername = userIdFromUsername;
   }
 
   public static int ensureUnsignedShort(int value) {
