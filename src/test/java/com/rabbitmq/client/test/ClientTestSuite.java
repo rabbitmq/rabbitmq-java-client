@@ -82,6 +82,7 @@ import org.junit.platform.suite.api.Suite;
     TlsUtilsTest.class,
     ChannelNTest.class,
     ValueWriterTest.class,
+    ChannelNCloseTest.class,
     RefreshProtectedCredentialsProviderTest.class,
     DefaultCredentialsRefreshServiceTest.class,
     OAuth2ClientCredentialsGrantCredentialsProviderTest.class,

@@ -25,7 +25,13 @@ import com.rabbitmq.client.Envelope;
 import com.rabbitmq.client.impl.StrictExceptionHandler;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,6 +65,78 @@ public class StrictExceptionHandlerTest {
             channel.basicPublish("", queue, null, new byte[0]);
             assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
         }
+    }
+
+    @Test
+    public void throwingConfirmListenerClosesChannelWithoutBlockingConnection() throws Exception {
+        Connection c = TestUtils.connectionFactory().newConnection();
+        try {
+            Channel channel = c.createChannel();
+            String queue = channel.queueDeclare().getQueue();
+            channel.confirmSelect();
+            CountDownLatch listenerCalled = new CountDownLatch(1);
+            channel.addConfirmListener(
+                (deliveryTag, multiple) -> {
+                    listenerCalled.countDown();
+                    throw new RuntimeException("thrown from ack callback");
+                },
+                (deliveryTag, multiple) -> { });
+            CountDownLatch channelClosed = new CountDownLatch(1);
+            channel.addShutdownListener(cause -> channelClosed.countDown());
+
+            channel.basicPublish("", queue, null, "hello".getBytes(StandardCharsets.UTF_8));
+
+            assertThat(listenerCalled.await(5, TimeUnit.SECONDS)).isTrue();
+            assertChannelClosedAndConnectionUsable(c, channel, channelClosed, "ConfirmListener");
+        } finally {
+            c.abort(5000);
+        }
+    }
+
+    @Test
+    public void throwingReturnListenerClosesChannelWithoutBlockingConnection() throws Exception {
+        Connection c = TestUtils.connectionFactory().newConnection();
+        try {
+            Channel channel = c.createChannel();
+            CountDownLatch listenerCalled = new CountDownLatch(1);
+            channel.addReturnListener(returnMessage -> {
+                listenerCalled.countDown();
+                throw new RuntimeException("thrown from return callback");
+            });
+            CountDownLatch channelClosed = new CountDownLatch(1);
+            channel.addShutdownListener(cause -> channelClosed.countDown());
+
+            channel.basicPublish("", UUID.randomUUID().toString(), true, null,
+                "hello".getBytes(StandardCharsets.UTF_8));
+
+            assertThat(listenerCalled.await(5, TimeUnit.SECONDS)).isTrue();
+            assertChannelClosedAndConnectionUsable(c, channel, channelClosed, "ReturnListener");
+        } finally {
+            c.abort(5000);
+        }
+    }
+
+    private static void assertChannelClosedAndConnectionUsable(Connection c, Channel channel,
+        CountDownLatch channelClosed, String listener) throws Exception {
+        assertThat(channelClosed.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(channel.isOpen()).isFalse();
+        AMQP.Channel.Close closeReason = (AMQP.Channel.Close) channel.getCloseReason().getReason();
+        assertThat(closeReason.getReplyText()).contains(listener);
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<String> probe = executor.submit(() -> {
+                Channel ch = c.createChannel(channel.getChannelNumber());
+                assertThat(ch).isNotNull();
+                String queue = ch.queueDeclare().getQueue();
+                ch.close();
+                return queue;
+            });
+            assertThat(probe).succeedsWithin(Duration.ofSeconds(5));
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(c.isOpen()).isTrue();
     }
 
     static class VeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryVeryLongClassName
