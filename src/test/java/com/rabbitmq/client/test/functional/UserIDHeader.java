@@ -99,14 +99,10 @@ public class UserIDHeader extends BrokerTestCase {
         cf.setAutomaticRecoveryEnabled(true);
         try (Connection c = cf.newConnection(generateConnectionName())) {
             Channel ch = c.createChannel();
-            String q = ch.queueDeclare("", true, false, false, null).getQueue();
-            try {
-                TestUtils.closeAndWaitForRecovery((RecoverableConnection) c);
-                ch.basicPublish("", q, null, "".getBytes());
-                assertThat(ch.basicGet(q, true).getProps().getUserId()).isEqualTo("guest");
-            } finally {
-                ch.queueDelete(q);
-            }
+            TestUtils.closeAndWaitForRecovery((RecoverableConnection) c);
+            String q = ch.queueDeclare().getQueue();
+            ch.basicPublish("", q, null, "".getBytes());
+            assertThat(ch.basicGet(q, true).getProps().getUserId()).isEqualTo("guest");
         }
     }
 
