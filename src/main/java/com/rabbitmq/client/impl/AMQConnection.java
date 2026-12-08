@@ -34,6 +34,7 @@ import java.net.SocketTimeoutException;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.UnaryOperator;
 
 final class Copyright {
     final static String COPYRIGHT="Copyright (c) 2007-2026 Broadcom Inc. and/or its subsidiaries.";
@@ -150,6 +151,7 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
     private final boolean channelShouldCheckRpcResponseType;
     private final TrafficListener trafficListener;
     private final CredentialsRefreshService credentialsRefreshService;
+    private final boolean userIdFromUsername;
 
     /* State modified after start - all volatile */
 
@@ -163,6 +165,7 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
     private volatile ChannelManager _channelManager;
     /** Saved server properties field from connection.start */
     private volatile Map<String, Object> _serverProperties;
+    private volatile UnaryOperator<AMQP.BasicProperties> publishPropertiesPostProcessor = UnaryOperator.identity();
     private final int maxInboundMessageBodySize;
 
     /**
@@ -265,6 +268,7 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
         this.channelShouldCheckRpcResponseType = params.channelShouldCheckRpcResponseType();
 
         this.trafficListener = params.getTrafficListener() == null ? TrafficListener.NO_OP : params.getTrafficListener();
+        this.userIdFromUsername = params.isUserIdFromUsername();
 
         this.credentialsRefreshService = params.getCredentialsRefreshService();
 
@@ -395,6 +399,12 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
                 }
             }
 
+            if (this.userIdFromUsername
+                && ("EXTERNAL".equals(sm.getName()) || username == null || username.isEmpty())) {
+                throw new IOException("Cannot set user ID of published messages from username " +
+                                      "with the EXTERNAL mechanism or an empty username");
+            }
+
             LongString challenge = null;
             LongString response = sm.handleChallenge(null, username, password);
 
@@ -426,6 +436,9 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
                     throw new PossibleAuthenticationFailureException(e);
                 }
             } while (connTune == null);
+            if (this.userIdFromUsername) {
+                this.publishPropertiesPostProcessor = userIdSetter(username);
+            }
         } catch (TimeoutException | IOException te) {
             _frameHandler.close();
             throw te;
@@ -1267,6 +1280,21 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
 
     public TrafficListener getTrafficListener() {
         return trafficListener;
+    }
+
+    public UnaryOperator<AMQP.BasicProperties> getPublishPropertiesPostProcessor() {
+        return publishPropertiesPostProcessor;
+    }
+
+    private static UnaryOperator<AMQP.BasicProperties> userIdSetter(String username) {
+        AMQP.BasicProperties minimalBasicWithUserId =
+            MessageProperties.MINIMAL_BASIC.builder().userId(username).build();
+        return props -> {
+            if (props == MessageProperties.MINIMAL_BASIC) {
+                return minimalBasicWithUserId;
+            }
+            return props.getUserId() == null ? props.builder().userId(username).build() : props;
+        };
     }
 
     int getMaxInboundMessageBodySize() {
