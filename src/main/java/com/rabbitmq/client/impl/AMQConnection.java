@@ -330,6 +330,17 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
         initializeConsumerWorkService();
         initializeHeartbeatSender();
         this._running = true;
+        try {
+            negotiateConnection();
+        } catch (Throwable e) {
+            _heartbeatSender.shutdown();
+            _workService.shutdown();
+            _frameHandler.close();
+            throw e;
+        }
+    }
+
+    private void negotiateConnection() throws IOException, TimeoutException {
         // Make sure that the first thing we do is to send the header,
         // which should cause any socket errors to show up for us, rather
         // than risking them pop out in the MainLoop
@@ -345,15 +356,10 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
         // immediately, and the I/O thread that reads that reply needs the connection
         // reference to already be in place, or it hits a null reference.
         this._frameHandler.initialize(this);
-        try {
-            // The following two lines are akin to AMQChannel's
-            // transmit() method for this pseudo-RPC.
-            _frameHandler.setTimeout(handshakeTimeout);
-            _frameHandler.sendHeader();
-        } catch (IOException ioe) {
-            _frameHandler.close();
-            throw ioe;
-        }
+        // The following two lines are akin to AMQChannel's
+        // transmit() method for this pseudo-RPC.
+        _frameHandler.setTimeout(handshakeTimeout);
+        _frameHandler.sendHeader();
         // Only start reading frames once the header has actually gone out: for
         // frame handlers with their own dedicated I/O thread (e.g. blocking IO),
         // starting it any earlier would race with sendHeader() over who drives
@@ -439,11 +445,7 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
             if (this.userIdFromUsername) {
                 this.publishPropertiesPostProcessor = userIdSetter(username);
             }
-        } catch (TimeoutException | IOException te) {
-            _frameHandler.close();
-            throw te;
         } catch (ShutdownSignalException sse) {
-            _frameHandler.close();
             if (sse.getCause() instanceof SSLHandshakeException) {
                 throw (SSLHandshakeException) sse.getCause();
             } else {
@@ -500,13 +502,7 @@ public class AMQConnection extends ShutdownNotifierComponent implements Connecti
             _channel0.exnWrappingRpc(new AMQP.Connection.Open.Builder()
                                       .virtualHost(_virtualHost)
                                     .build());
-        } catch (IOException ioe) {
-            _heartbeatSender.shutdown();
-            _frameHandler.close();
-            throw ioe;
         } catch (ShutdownSignalException sse) {
-            _heartbeatSender.shutdown();
-            _frameHandler.close();
             throw AMQChannel.wrap(sse);
         }
 
