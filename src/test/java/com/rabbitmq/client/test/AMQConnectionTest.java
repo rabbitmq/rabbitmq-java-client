@@ -17,26 +17,40 @@ package com.rabbitmq.client.test;
 
 import com.rabbitmq.client.*;
 import com.rabbitmq.client.impl.AMQConnection;
+import com.rabbitmq.client.impl.AMQImpl;
 import com.rabbitmq.client.impl.ConnectionParams;
+import com.rabbitmq.client.impl.CredentialsProvider;
+import com.rabbitmq.client.impl.CredentialsRefreshService;
+import com.rabbitmq.client.impl.DefaultCredentialsProvider;
 import com.rabbitmq.client.impl.Frame;
 import com.rabbitmq.client.impl.FrameHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.DataInputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.InetAddress;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
@@ -163,6 +177,64 @@ public class AMQConnectionTest {
         assertEquals(SocketTimeoutException.class, exceptionList.get(0).getClass(), "Wrong type of exception returned.");
     }
 
+    @Test public void failedStartReleasesResourcesOnCheckedException() throws Exception {
+        startShouldFailAndReleaseResources(new FakeBrokerFrameHandler("UNKNOWN"), IOException.class);
+    }
+
+    @Test public void failedStartReleasesResourcesOnRuntimeExceptionDuringNegotiation() throws Exception {
+        factory.setCredentialsProvider(new DefaultCredentialsProvider("guest", "guest") {
+            @Override
+            public String getPassword() {
+                throw new IllegalStateException("token endpoint unavailable");
+            }
+        });
+        startShouldFailAndReleaseResources(new FakeBrokerFrameHandler("PLAIN"), IllegalStateException.class);
+    }
+
+    @Test public void failedStartReleasesResourcesOnRuntimeExceptionAfterConnectionOpen() throws Exception {
+        factory.setCredentialsProvider(new DefaultCredentialsProvider("guest", "guest") {
+            @Override
+            public Duration getTimeBeforeExpiration() {
+                return Duration.ofMinutes(10);
+            }
+        });
+        factory.setCredentialsRefreshService(new CredentialsRefreshService() {
+            @Override
+            public String register(CredentialsProvider credentialsProvider, Callable<Boolean> refreshAction) {
+                throw new IllegalStateException("refresh service closed");
+            }
+
+            @Override
+            public void unregister(CredentialsProvider credentialsProvider, String registrationId) {
+            }
+
+            @Override
+            public boolean isApproachingExpiration(Duration timeBeforeExpiration) {
+                return false;
+            }
+        });
+        startShouldFailAndReleaseResources(new FakeBrokerFrameHandler("PLAIN"), IllegalStateException.class);
+    }
+
+    private void startShouldFailAndReleaseResources(FakeBrokerFrameHandler frameHandler,
+                                                    Class<? extends Exception> expectedException)
+        throws InterruptedException {
+        List<Thread> threads = new CopyOnWriteArrayList<>();
+        factory.setThreadFactory(r -> {
+            Thread t = Executors.defaultThreadFactory().newThread(r);
+            threads.add(t);
+            return t;
+        });
+        AMQConnection connection = new AMQConnection(factory.params(null), frameHandler);
+        assertThrows(expectedException, connection::start);
+        assertTrue(frameHandler.closed);
+        assertFalse(threads.isEmpty());
+        for (Thread thread : threads) {
+            thread.join(10_000);
+            assertFalse(thread.isAlive(), "Thread should have terminated: " + thread.getName());
+        }
+    }
+
     @Test public void clientProvidedConnectionName() throws IOException, TimeoutException {
         String providedName = "event consumers connection";
         Connection connection = factory.newConnection(providedName);
@@ -287,6 +359,123 @@ public class AMQConnectionTest {
             return null;
         }
 
+        public int getLocalPort() {
+            return -1;
+        }
+    }
+
+    /** Frame handler that plays the broker side of the connection negotiation. */
+    private static class FakeBrokerFrameHandler implements FrameHandler {
+
+        private static final Frame CLOSED = new Frame(AMQP.FRAME_HEARTBEAT, 0);
+
+        private final BlockingQueue<Frame> inbound = new LinkedBlockingQueue<>();
+        private final String mechanisms;
+        private volatile boolean closed = false;
+        private int timeout;
+
+        private FakeBrokerFrameHandler(String mechanisms) {
+            this.mechanisms = mechanisms;
+        }
+
+        private void reply(com.rabbitmq.client.Method method) throws IOException {
+            inbound.add(((com.rabbitmq.client.impl.Method) method).toFrame(0));
+        }
+
+        @Override
+        public Frame readFrame() throws IOException {
+            try {
+                Frame frame = inbound.take();
+                if (frame == CLOSED) {
+                    inbound.add(CLOSED);
+                    throw new SocketException("Socket closed");
+                }
+                return frame;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException();
+            }
+        }
+
+        @Override
+        public void sendHeader() throws IOException {
+            reply(new AMQP.Connection.Start.Builder()
+                .versionMajor(0).versionMinor(9)
+                .serverProperties(Collections.emptyMap())
+                .mechanisms(mechanisms).locales("en_US")
+                .build());
+        }
+
+        @Override
+        public void writeFrame(Frame frame) throws IOException {
+            if (frame.getType() != AMQP.FRAME_METHOD || frame.getChannel() != 0) {
+                return;
+            }
+            DataInputStream in = frame.getInputStream();
+            if (in.readUnsignedShort() != AMQImpl.Connection.INDEX) {
+                return;
+            }
+            int methodId = in.readUnsignedShort();
+            if (methodId == AMQImpl.Connection.StartOk.INDEX) {
+                reply(new AMQP.Connection.Tune.Builder().channelMax(0).frameMax(0).heartbeat(60).build());
+            } else if (methodId == AMQImpl.Connection.Open.INDEX) {
+                reply(new AMQP.Connection.OpenOk.Builder().build());
+            }
+        }
+
+        @Override
+        public void initialize(AMQConnection connection) {
+            connection.startMainLoop();
+        }
+
+        @Override
+        public void startProcessing() {
+        }
+
+        @Override
+        public void finishConnectionNegotiation() {
+        }
+
+        @Override
+        public void setFrameMax(int frameMax) {
+        }
+
+        @Override
+        public void setTimeout(int timeoutMs) {
+            this.timeout = timeoutMs;
+        }
+
+        @Override
+        public int getTimeout() {
+            return this.timeout;
+        }
+
+        @Override
+        public void flush(WriteListener listener) {
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+            inbound.add(CLOSED);
+        }
+
+        @Override
+        public InetAddress getAddress() {
+            return null;
+        }
+
+        @Override
+        public int getPort() {
+            return -1;
+        }
+
+        @Override
+        public InetAddress getLocalAddress() {
+            return null;
+        }
+
+        @Override
         public int getLocalPort() {
             return -1;
         }
