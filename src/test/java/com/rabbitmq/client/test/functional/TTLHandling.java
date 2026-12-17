@@ -15,6 +15,7 @@
 
 package com.rabbitmq.client.test.functional;
 
+import static com.rabbitmq.client.test.TestUtils.waitAtMost;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -132,28 +133,27 @@ public abstract class TTLHandling extends BrokerTestCase {
     }
 
     @Test public void transactionalPublishWithGet() throws Exception {
-        declareAndBindQueue(100);
+        declareAndBindQueue(500);
 
         this.channel.txSelect();
 
         publish(MSG[0]);
-        Thread.sleep(150);
+        // longer than the TTL: the message would expire if the TTL started at publish time
+        Thread.sleep(600);
 
         publish(MSG[1]);
         this.channel.txCommit();
-        Thread.sleep(50);
 
         assertEquals(MSG[0], get());
-        Thread.sleep(80);
-
-        assertNull(get());
+        waitAtMost(() -> messageCount() == 0);
     }
 
     @Test public void expiryWithRequeue() throws Exception {
-        declareAndBindQueue(400);
+        declareAndBindQueue(1000);
 
         publish(MSG[0]);
-        Thread.sleep(200);
+        // the gap between the expiry of the first message and the others
+        Thread.sleep(500);
         publish(MSG[1]);
         publish(MSG[2]);
 
@@ -163,7 +163,8 @@ public abstract class TTLHandling extends BrokerTestCase {
         closeChannel();
         openChannel();
 
-        Thread.sleep(300);
+        // requeued messages keep their original expiry, so the first message expires first
+        waitAtMost(() -> messageCount() < 3);
         expectBodyAndRemainingMessages(MSG[1], 1);
         expectBodyAndRemainingMessages(MSG[2], 0);
     }
@@ -210,6 +211,10 @@ public abstract class TTLHandling extends BrokerTestCase {
         assertNotNull(response);
         assertEquals(body, new String(response.getBody()));
         assertEquals(messagesLeft, response.getMessageCount());
+    }
+
+    protected int messageCount() throws IOException {
+        return this.channel.queueDeclarePassive(TTL_QUEUE_NAME).getMessageCount();
     }
 
     protected void declareAndBindQueue(Object ttlValue) throws IOException {
