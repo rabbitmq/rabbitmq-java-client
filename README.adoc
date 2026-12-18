@@ -1,5 +1,5 @@
-:client-stable: 5.38.0
-:client-snapshot: 5.38.1-SNAPSHOT
+:client-stable: 5.39.0
+:client-snapshot: 5.39.1-SNAPSHOT
 
 = RabbitMQ Java Client
 
