@@ -18,9 +18,12 @@ package com.rabbitmq.client.test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
+import com.rabbitmq.client.MalformedFrameException;
 import com.rabbitmq.client.impl.AMQCommand;
+import io.netty.handler.codec.TooLongFrameException;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -28,17 +31,20 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 public class InboundFrameMax {
 
   private static final int FRAME_METHOD = 1;
   private static final int FRAME_END = 206;
+  private static final int OPEN_OK_PAYLOAD_SIZE = 5;
 
   @ParameterizedTest
   @ValueSource(ints = {8192, 10_000})
@@ -66,7 +72,9 @@ public class InboundFrameMax {
       int port = server.getLocalPort();
       Thread peer =
           new Thread(
-              () -> runFakeBroker(server, serverDone, serverError, frameMax, openOkPayloadSize),
+              () ->
+                  runFakeBroker(
+                      server, serverDone, serverError, startPayload(), frameMax, openOkPayloadSize),
               "fake-amqp-broker");
       peer.setDaemon(true);
       peer.start();
@@ -125,7 +133,9 @@ public class InboundFrameMax {
       // frame_max of 0 in connection.tune means "no limit"
       Thread peer =
           new Thread(
-              () -> runFakeBroker(server, serverDone, serverError, 0, openOkPayloadSize),
+              () ->
+                  runFakeBroker(
+                      server, serverDone, serverError, startPayload(), 0, openOkPayloadSize),
               "fake-amqp-broker");
       peer.setDaemon(true);
       peer.start();
@@ -146,6 +156,66 @@ public class InboundFrameMax {
       } else {
         try (Connection connection = factory.newConnection()) {
           assertThat(connection.getFrameMax()).isEqualTo(0);
+        }
+      }
+    }
+    assertThat(serverDone.await(5, TimeUnit.SECONDS)).isTrue();
+    if (!shouldFail) {
+      assertThat(serverError.get()).isNull();
+    }
+  }
+
+  @ParameterizedTest
+  @MethodSource("com.rabbitmq.client.test.TestUtils#ioLayers")
+  void frameBeforeTuningShouldPassWhenEqualToMinimumFrameSize(String ioLayer) throws Exception {
+    int startPayloadSize = AMQP.FRAME_MIN_SIZE - AMQCommand.EMPTY_FRAME_SIZE;
+    doEnforceFrameMaxBeforeTuning(ioLayer, startPayloadSize, false);
+  }
+
+  @ParameterizedTest
+  @MethodSource("com.rabbitmq.client.test.TestUtils#ioLayers")
+  void frameBeforeTuningShouldNotPassWhenAboveMinimumFrameSize(String ioLayer) throws Exception {
+    int startPayloadSize = AMQP.FRAME_MIN_SIZE - AMQCommand.EMPTY_FRAME_SIZE + 1;
+    doEnforceFrameMaxBeforeTuning(ioLayer, startPayloadSize, true);
+  }
+
+  private void doEnforceFrameMaxBeforeTuning(
+      String ioLayer, int startPayloadSize, boolean shouldFail) throws Exception {
+
+    CountDownLatch serverDone = new CountDownLatch(1);
+    AtomicReference<Throwable> serverError = new AtomicReference<>();
+
+    try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+      int port = server.getLocalPort();
+      Thread peer =
+          new Thread(
+              () ->
+                  runFakeBroker(
+                      server,
+                      serverDone,
+                      serverError,
+                      startPayloadOfSize(startPayloadSize),
+                      0,
+                      OPEN_OK_PAYLOAD_SIZE),
+              "fake-amqp-broker");
+      peer.setDaemon(true);
+      peer.start();
+
+      ConnectionFactory factory = TestUtils.connectionFactory();
+      TestUtils.setIoLayer(factory, ioLayer);
+      factory.setHost("127.0.0.1");
+      factory.setPort(port);
+      factory.setHandshakeTimeout(5000);
+      factory.setConnectionTimeout(5000);
+      factory.setRequestedHeartbeat(0);
+
+      if (shouldFail) {
+        assertThatThrownBy(() -> factory.newConnection())
+            .rootCause()
+            .isInstanceOfAny(MalformedFrameException.class, TooLongFrameException.class);
+      } else {
+        try (Connection connection = factory.newConnection()) {
+          assertThat(connection.getServerProperties()).containsKey("padding");
         }
       }
     }
@@ -221,6 +291,7 @@ public class InboundFrameMax {
       ServerSocket server,
       CountDownLatch done,
       AtomicReference<Throwable> error,
+      byte[] startPayload,
       int frameMax,
       int openOkPayloadSize) {
     try (Socket socket = server.accept()) {
@@ -230,7 +301,7 @@ public class InboundFrameMax {
 
       byte[] header = new byte[8];
       in.readFully(header);
-      writeMethodFrame(out, startPayload());
+      writeMethodFrame(out, startPayload);
       readFrame(in);
       writeMethodFrame(out, tunePayload(frameMax));
       readFrame(in);
@@ -250,6 +321,25 @@ public class InboundFrameMax {
     b.u16(10).u16(10);
     b.u8(0).u8(9);
     b.u32(0);
+    b.longstr("PLAIN");
+    b.longstr("en_US");
+    return b.bytes();
+  }
+
+  private static byte[] startPayloadOfSize(int size) {
+    return paddedStartPayload(size - paddedStartPayload(0).length);
+  }
+
+  private static byte[] paddedStartPayload(int paddingLength) {
+    byte[] padding = new byte[paddingLength];
+    Arrays.fill(padding, (byte) 'x');
+    Buffer properties = new Buffer();
+    properties.shortstr("padding").u8('S').u32(padding.length).raw(padding);
+    byte[] table = properties.bytes();
+    Buffer b = new Buffer();
+    b.u16(10).u16(10);
+    b.u8(0).u8(9);
+    b.u32(table.length).raw(table);
     b.longstr("PLAIN");
     b.longstr("en_US");
     return b.bytes();
@@ -332,9 +422,17 @@ public class InboundFrameMax {
       return this;
     }
 
+    Buffer shortstr(String value) {
+      byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+      return u8(bytes.length).raw(bytes);
+    }
+
     Buffer longstr(String value) {
       byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
-      u32(bytes.length);
+      return u32(bytes.length).raw(bytes);
+    }
+
+    Buffer raw(byte[] bytes) {
       ensure(bytes.length);
       System.arraycopy(bytes, 0, data, size, bytes.length);
       size += bytes.length;
