@@ -1120,11 +1120,7 @@ public class ConnectionFactory implements Cloneable {
         }
         this.frameHandlerFactory =
             new SocketChannelFrameHandlerFactory(
-                connectionTimeout,
-                nioParams,
-                isSSL(),
-                sslContextFactory,
-                this.maxInboundMessageBodySize);
+                connectionTimeout, nioParams, isSSL(), sslContextFactory, AMQP.FRAME_MIN_SIZE);
       }
       return this.frameHandlerFactory;
     } else if (netty) {
