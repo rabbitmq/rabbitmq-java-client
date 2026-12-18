@@ -6,6 +6,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-26.04
+    outputs:
+      release_version: ${{ steps.release-version.outputs.release_version }}
 
     steps:
       - uses: actions/checkout@v7
@@ -26,6 +28,11 @@ jobs:
           gpg-passphrase-env-var: MAVEN_GPG_PASSPHRASE
       - name: Get dependencies
         run: make deps
+      - name: Get release version
+        id: release-version
+        run: |
+          source ./release-versions.txt
+          echo "release_version=$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
       - name: Release AMQP Java Client
         run:  |
           git config user.name "rabbitmq-ci"
@@ -35,3 +42,34 @@ jobs:
           MAVEN_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           MAVEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+
+  deploy-javadoc:
+    needs: build
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    concurrency:
+      group: deploy-javadoc
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ needs.build.outputs.release_version }}
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'maven'
+      - name: Deploy Javadoc
+        run: |
+          git config user.name "rabbitmq-ci"
+          git config user.email "rabbitmq-ci@users.noreply.github.com"
+          ci/deploy-javadoc.sh "$RELEASE_VERSION"
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.release_version }}
