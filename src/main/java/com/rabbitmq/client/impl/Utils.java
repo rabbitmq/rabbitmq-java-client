@@ -70,9 +70,10 @@ final class Utils {
     if (framePayloadSize < 0 || framePayloadSize > framePayloadLimit) {
       throw new MalformedFrameException(
           format(
-              "Frame size is invalid (%d), maximum configured size is %d. "
-                  + "See ConnectionFactory#setMaxInboundMessageBodySize "
-                  + "if you need to increase the limit.",
+              "Frame size is invalid (%d), maximum allowed size is %d. "
+                  + "The limit is the protocol minimum frame size before connection tuning, "
+                  + "then the negotiated frame max capped by "
+                  + "ConnectionFactory#setMaxInboundMessageBodySize.",
               frameSizeFromPayloadSize(framePayloadSize), frameSizeFromPayloadSize(framePayloadLimit)));
     }
   }

@@ -60,8 +60,8 @@ public class SocketChannelFrameHandlerFactory extends AbstractFrameHandlerFactor
 
     public SocketChannelFrameHandlerFactory(int connectionTimeout, NioParams nioParams, boolean ssl,
                                             SslContextFactory sslContextFactory,
-                                            int maxInboundMessageBodySize) {
-        super(connectionTimeout, null, ssl, maxInboundMessageBodySize);
+                                            int frameMax) {
+        super(connectionTimeout, null, ssl, frameMax);
         this.nioParams = new NioParams(nioParams);
         this.sslContextFactory = sslContextFactory;
         this.nioLoopContexts = new ArrayList<>(this.nioParams.getNbIoThreads());

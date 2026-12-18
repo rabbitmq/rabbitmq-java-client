@@ -17,9 +17,14 @@
 package com.rabbitmq.client.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.rabbitmq.client.AMQP;
+import com.rabbitmq.client.MalformedFrameException;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class UtilsTest {
 
@@ -34,5 +39,23 @@ public class UtilsTest {
   void inboundFrameMaxHonoursFrameMaxZeroAsUnlimited(
       int maxInboundMessageBodySize, int frameMax, int expected) {
     assertThat(Utils.inboundFrameMax(maxInboundMessageBodySize, frameMax)).isEqualTo(expected);
+  }
+
+  @Test
+  void enforceFrameMaxAcceptsPayloadsUpToTheLimit() throws MalformedFrameException {
+    int limit = Utils.framePayloadLimit(AMQP.FRAME_MIN_SIZE);
+    Utils.enforceFrameMax(0, limit);
+    Utils.enforceFrameMax(limit, limit);
+  }
+
+  @ValueSource(ints = {-1, AMQP.FRAME_MIN_SIZE - AMQCommand.EMPTY_FRAME_SIZE + 1})
+  @ParameterizedTest
+  void enforceFrameMaxRejectsInvalidPayloadSizes(int payloadSize) {
+    int limit = Utils.framePayloadLimit(AMQP.FRAME_MIN_SIZE);
+    assertThatThrownBy(() -> Utils.enforceFrameMax(payloadSize, limit))
+        .isInstanceOf(MalformedFrameException.class)
+        .hasMessageContaining("(" + (payloadSize + AMQCommand.EMPTY_FRAME_SIZE) + ")")
+        .hasMessageContaining("maximum allowed size is " + AMQP.FRAME_MIN_SIZE)
+        .hasMessageContaining("ConnectionFactory#setMaxInboundMessageBodySize");
   }
 }
