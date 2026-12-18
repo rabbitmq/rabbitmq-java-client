@@ -6,6 +6,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-26.04
+    permissions:
+      contents: write
     outputs:
       release_version: ${{ steps.release-version.outputs.release_version }}
 
