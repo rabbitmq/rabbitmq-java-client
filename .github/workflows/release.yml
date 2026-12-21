@@ -3,26 +3,30 @@ name: Release AMQP Java Client
 on:
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   build:
     runs-on: ubuntu-26.04
+    environment: maven-central
     permissions:
-      contents: write
+      contents: write # the release plugin pushes the release commits and the tag
     outputs:
       release_version: ${{ steps.release-version.outputs.release_version }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
       - name: Set up JDK
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '8'
-          cache: 'maven'
           server-id: central-portal
           server-username-env-var: MAVEN_USERNAME
           server-password-env-var: MAVEN_PASSWORD
@@ -49,25 +53,25 @@ jobs:
     needs: build
     runs-on: ubuntu-26.04
     permissions:
-      contents: write
+      contents: write # the Javadoc script pushes to the gh-pages branch
     concurrency:
       group: deploy-javadoc
       cancel-in-progress: false
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: v${{ needs.build.outputs.release_version }}
+          persist-credentials: true
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
       - name: Set up JDK
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '21'
-          cache: 'maven'
       - name: Deploy Javadoc
         run: |
           git config user.name "rabbitmq-ci"
