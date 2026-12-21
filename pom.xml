@@ -65,7 +65,7 @@
     <junit.jupiter.version>5.14.5</junit.jupiter.version>
     <mockito.version>5.25.0</mockito.version>
     <assertj.version>3.27.7</assertj.version>
-    <micrometer-tracing-test.version>1.8.0</micrometer-tracing-test.version>
+    <micrometer-tracing-test.version>1.8.1</micrometer-tracing-test.version>
     <micrometer-docs-generator.version>1.0.4</micrometer-docs-generator.version>
     <jetty.version>9.4.58.v20250814</jetty.version>
     <bouncycastle.version>1.87</bouncycastle.version>
