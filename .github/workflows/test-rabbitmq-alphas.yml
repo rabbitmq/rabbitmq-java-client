@@ -19,9 +19,13 @@ on:
       - ci/**
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   build:
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
     strategy:
       matrix:
         include:
@@ -31,18 +35,21 @@ jobs:
             rabbitmq-branch: 5.0
     name:  Test against ${{ matrix.rabbitmq-image }}
     steps:
-      - uses: actions/checkout@v7
-      - name: Checkout tls-gen
-        uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - name: Checkout tls-gen
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
           repository: rabbitmq/tls-gen
           path: './tls-gen'
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
       - name: Set up JDK
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
           java-version: '25'
@@ -80,7 +87,7 @@ jobs:
           docker cp rabbitmq2:/var/log/rabbitmq broker-logs-2
       - name: Upload broker logs
         if: ${{ always() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: broker-logs-${{ matrix.rabbitmq-branch }}
           path: broker-logs-*
