@@ -1,0 +1,25 @@
+name: Prepare release AMQP Java Client
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: 'Run release:prepare in dry-run mode only (no commit, no tag, no push)'
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    permissions:
+      contents: write # pushes the release commits and the tag
+    uses: rabbitmq/java-release/.github/workflows/maven-prepare-release.yml@b937ae5671c2a04fb5fa2e9ca79b0b1e1abf748f # v1.1.0
+    with:
+      java-version: '8'
+      setup-command: make deps
+      dry-run: ${{ inputs.dry-run }}
