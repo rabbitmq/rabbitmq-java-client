@@ -11,6 +11,9 @@ endif
 
 MVN_FLAGS += -Ddeps.dir="$(abspath $(DEPS_DIR))"
 
+# commit of rabbitmq-server to get rabbitmq_codegen from
+CODEGEN_COMMIT = dd24a82798f3b98f4116c073480476b8a674e92f
+
 .PHONY: all deps tests clean distclean
 
 all: deps
@@ -23,9 +26,10 @@ dist: clean
 	$(MVN) $(MVN_FLAGS) -DskipTests=true -Dmaven.javadoc.failOnError=false package javadoc:javadoc
 
 $(DEPS_DIR)/rabbitmq_codegen:
-	git clone -n --depth=1 --filter=tree:0 https://github.com/rabbitmq/rabbitmq-server.git $(DEPS_DIR)/rabbitmq-server
+	git init --quiet $(DEPS_DIR)/rabbitmq-server
 	git -C $(DEPS_DIR)/rabbitmq-server sparse-checkout set --no-cone deps/rabbitmq_codegen
-	git -C $(DEPS_DIR)/rabbitmq-server checkout
+	git -C $(DEPS_DIR)/rabbitmq-server fetch --depth=1 --filter=tree:0 https://github.com/rabbitmq/rabbitmq-server.git $(CODEGEN_COMMIT)
+	git -C $(DEPS_DIR)/rabbitmq-server checkout --quiet FETCH_HEAD
 	cp -R $(DEPS_DIR)/rabbitmq-server/deps/rabbitmq_codegen "$@"
 	rm -rf $(DEPS_DIR)/rabbitmq-server
 
