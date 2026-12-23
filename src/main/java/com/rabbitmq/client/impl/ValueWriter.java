@@ -221,7 +221,7 @@ public class ValueWriter
         throws IOException
     {
         if (value==null) {
-            out.write(0);
+            out.writeInt(0);
         }
         else {
             out.writeInt((int)Frame.arraySize(value));
@@ -235,7 +235,7 @@ public class ValueWriter
         throws IOException
     {
         if (value==null) {
-            out.write(0);
+            out.writeInt(0);
         }
         else {
             out.writeInt((int)Frame.arraySize(value));

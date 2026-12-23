@@ -320,16 +320,30 @@ public class Frame {
     public static long tableSize(Map<String, Object> table)
         throws UnsupportedEncodingException
     {
+        return tableSize(table, 0);
+    }
+
+    private static long tableSize(Map<String, Object> table, int depth)
+        throws UnsupportedEncodingException
+    {
+        checkNestingDepth(depth);
         long acc = 0;
         for(Map.Entry<String, Object> entry: table.entrySet()) {
             acc += shortStrSize(entry.getKey());
-            acc += fieldValueSize(entry.getValue());
+            acc += fieldValueSize(entry.getValue(), depth + 1);
         }
         return acc;
     }
 
+    private static void checkNestingDepth(int depth) {
+        if (depth > ValueReader.MAX_FIELD_VALUE_NESTING_DEPTH) {
+            throw new IllegalArgumentException
+                ("Too many levels of nested tables/arrays (max " + ValueReader.MAX_FIELD_VALUE_NESTING_DEPTH + ")");
+        }
+    }
+
     /** Computes the AMQP wire-protocol length of a protocol-encoded field-value. */
-    private static long fieldValueSize(Object value)
+    private static long fieldValueSize(Object value, int depth)
         throws UnsupportedEncodingException
     {
         long acc = 1; // for the type tag
@@ -351,7 +365,7 @@ public class Frame {
         else if(value instanceof Map) {
             @SuppressWarnings("unchecked")
             Map<String,Object> map = (Map<String,Object>) value;
-            acc += 4 + tableSize(map);
+            acc += 4 + tableSize(map, depth);
         }
         else if (value instanceof Byte) {
             acc += 1;
@@ -375,10 +389,10 @@ public class Frame {
             acc += 4 + ((byte[])value).length;
         }
         else if(value instanceof List) {
-            acc += 4 + arraySize((List<?>)value);
+            acc += 4 + arraySize((List<?>)value, depth);
         }
         else if(value instanceof Object[]) {
-            acc += 4 + arraySize((Object[])value);
+            acc += 4 + arraySize((Object[])value, depth);
         }
         else if(value == null) {
         }
@@ -392,18 +406,30 @@ public class Frame {
     public static long arraySize(List<?> values)
         throws UnsupportedEncodingException
     {
+        return arraySize(values, 0);
+    }
+
+    private static long arraySize(List<?> values, int depth)
+        throws UnsupportedEncodingException
+    {
+        checkNestingDepth(depth);
         long acc = 0;
         for (Object value : values) {
-            acc += fieldValueSize(value);
+            acc += fieldValueSize(value, depth + 1);
         }
         return acc;
     }
 
     /** Computes the AMQP wire-protocol length of an encoded field-array of type Object[] */
     public static long arraySize(Object[] values) throws UnsupportedEncodingException {
+        return arraySize(values, 0);
+    }
+
+    private static long arraySize(Object[] values, int depth) throws UnsupportedEncodingException {
+        checkNestingDepth(depth);
         long acc = 0;
         for (Object value : values) {
-            acc += fieldValueSize(value);
+            acc += fieldValueSize(value, depth + 1);
         }
         return acc;
     }
