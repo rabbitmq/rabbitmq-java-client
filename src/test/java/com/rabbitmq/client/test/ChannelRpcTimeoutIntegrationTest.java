@@ -16,6 +16,7 @@
 package com.rabbitmq.client.test;
 
 import com.rabbitmq.client.*;
+import com.rabbitmq.client.Method;
 import com.rabbitmq.client.impl.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +26,7 @@ import javax.net.SocketFactory;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -82,6 +84,32 @@ public class ChannelRpcTimeoutIntegrationTest {
                 assertThat(e.getChannelNumber()).isEqualTo(channel.getChannelNumber());
                 assertThat(e.getMethod()).isInstanceOf(AMQP.Queue.Declare.class);
             }
+        } finally {
+            connection.close(10_000);
+        }
+    }
+
+    @Test public void asyncRpcEnqueueTimesOutWithoutSendingRequest() throws Exception {
+        FrameHandler frameHandler = createFrameHandler();
+        ConnectionParams params = factory.params(Executors.newFixedThreadPool(1));
+        params.setChannelRpcTimeout((int) (waitTimeOnSomeResponses / 5.0));
+        WaitingAmqConnection connection = new WaitingAmqConnection(params, frameHandler);
+        try {
+            connection.start();
+            Channel channel = connection.createChannel();
+            String queue = "async-rpc-timeout-" + UUID.randomUUID();
+            Method declare = new AMQImpl.Queue.Declare.Builder()
+                .queue(queue).exclusive(true).autoDelete(true).build();
+            Method delete = new AMQImpl.Queue.Delete.Builder().queue(queue).build();
+
+            CompletableFuture<Command> first = channel.asyncCompletableRpc(declare);
+            assertThatThrownBy(() -> channel.asyncCompletableRpc(delete))
+                .isInstanceOf(IOException.class)
+                .hasCauseInstanceOf(TimeoutException.class);
+            assertThat(first.get(5, TimeUnit.SECONDS).getMethod()).isInstanceOf(AMQP.Queue.DeclareOk.class);
+            assertThat(channel.isOpen()).isTrue();
+            assertThat(channel.asyncCompletableRpc(delete).get(5, TimeUnit.SECONDS).getMethod())
+                .isInstanceOf(AMQP.Queue.DeleteOk.class);
         } finally {
             connection.close(10_000);
         }

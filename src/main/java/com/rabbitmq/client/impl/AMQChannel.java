@@ -30,6 +30,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
@@ -217,30 +218,49 @@ public abstract class AMQChannel extends ShutdownNotifierComponent {
 
     public void enqueueRpc(RpcContinuation k)
     {
-        doEnqueueRpc(() -> new RpcContinuationRpcWrapper(k));
+        doEnqueueRpc(() -> new RpcContinuationRpcWrapper(k), NO_RPC_TIMEOUT, false);
     }
 
-    private void enqueueAsyncRpc(Method method, CompletableFuture<Command> future) {
-        doEnqueueRpc(() -> new CompletableFutureRpcWrapper(method, future));
+    private void enqueueAsyncRpc(Method method, CompletableFuture<Command> future) throws IOException {
+        if (!doEnqueueRpc(() -> new CompletableFutureRpcWrapper(method, future), _rpcTimeout, true)) {
+            throw new IOException("Timed out waiting for outstanding RPC before sending " + method,
+                new TimeoutException());
+        }
     }
 
-    private void doEnqueueRpc(Supplier<RpcWrapper> rpcWrapperSupplier) {
+    private boolean doEnqueueRpc(Supplier<RpcWrapper> rpcWrapperSupplier, int timeout, boolean checkOpen) {
         _channelLock.lock();
+        boolean waitClearedInterruptStatus = false;
         try {
-            boolean waitClearedInterruptStatus = false;
+            long deadline = timeout == NO_RPC_TIMEOUT ? 0 : System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
             while (_activeRpc != null) {
+                if (checkOpen) {
+                    ensureIsOpen();
+                }
                 try {
-                    _channelLockCondition.await();
+                    if (timeout == NO_RPC_TIMEOUT) {
+                        _channelLockCondition.await();
+                    } else {
+                        long remaining = deadline - System.nanoTime();
+                        if (remaining <= 0) {
+                            return false;
+                        }
+                        _channelLockCondition.awaitNanos(remaining);
+                    }
                 } catch (InterruptedException e) { //NOSONAR
                     waitClearedInterruptStatus = true;
                     // No Sonar: we re-interrupt the thread later
                 }
             }
+            if (checkOpen) {
+                ensureIsOpen();
+            }
+            _activeRpc = rpcWrapperSupplier.get();
+            return true;
+        } finally {
             if (waitClearedInterruptStatus) {
                 Thread.currentThread().interrupt();
             }
-            _activeRpc = rpcWrapperSupplier.get();
-        } finally {
             _channelLock.unlock();
         }
     }

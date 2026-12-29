@@ -1421,9 +1421,12 @@ public interface Channel extends ShutdownNotifier, AutoCloseable {
 
     /**
      * Asynchronously send a method over this channel.
+     * If an RPC is already outstanding, this call waits for it to complete,
+     * up to the configured channel RPC timeout (0 means no timeout).
+     * If this wait times out, the new method is not sent and the outstanding RPC is unaffected.
      * @param method method to transmit over this channel.
      * @return a completable future that completes when the result is received
-     * @throws IOException Problem transmitting method.
+     * @throws IOException Problem transmitting method or timeout waiting for an outstanding RPC.
      */
     CompletableFuture<Command> asyncCompletableRpc(Method method) throws IOException;
 
