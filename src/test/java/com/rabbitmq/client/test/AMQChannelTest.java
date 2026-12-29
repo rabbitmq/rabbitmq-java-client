@@ -34,6 +34,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
 import static org.mockito.Mockito.*;
 
@@ -160,6 +161,27 @@ public class AMQChannelTest {
 
         AMQCommand rpcResponse = channel.rpc(method);
         assertThat(rpcResponse.getMethod()).isEqualTo(response2);
+    }
+
+    @Test
+    public void rpcTimesOutWhenPreviousRpcDoesNotComplete() throws IOException {
+        int rpcTimeout = 100;
+        AMQConnection connection = mock(AMQConnection.class);
+        when(connection.getChannelRpcTimeout()).thenReturn(rpcTimeout);
+        when(connection.getTrafficListener()).thenReturn(TrafficListener.NO_OP);
+
+        DummyAmqChannel channel = new DummyAmqChannel(connection, 1);
+        channel.enqueueRpc(mock(AMQChannel.RpcContinuation.class));
+        Method method = new AMQImpl.Exchange.Declare.Builder()
+            .exchange("orders")
+            .type("direct")
+            .arguments(null)
+            .build();
+
+        assertThatThrownBy(() -> channel.rpc(method))
+            .isInstanceOf(ChannelContinuationTimeoutException.class)
+            .extracting(e -> ((ChannelContinuationTimeoutException) e).getMethod())
+            .isEqualTo(method);
     }
 
     static class DummyAmqChannel extends AMQChannel {

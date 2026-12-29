@@ -30,6 +30,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
@@ -245,6 +246,34 @@ public abstract class AMQChannel extends ShutdownNotifierComponent {
         }
     }
 
+    private void awaitNoOutstandingRpc(Method m) throws ChannelContinuationTimeoutException {
+        if (_rpcTimeout == NO_RPC_TIMEOUT) {
+            return;
+        }
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(_rpcTimeout);
+        boolean interrupted = false;
+        try {
+            while (_activeRpc != null) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) {
+                    TimeoutException cause = new TimeoutException(
+                        "Timed out waiting for the previous RPC on the channel to complete");
+                    throw new ChannelContinuationTimeoutException(cause, this, _channelNumber, m);
+                }
+                try {
+                    _channelLockCondition.awaitNanos(remaining);
+                } catch (InterruptedException e) { //NOSONAR
+                    interrupted = true;
+                    // No Sonar: we re-interrupt the thread later
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
     boolean isOutstandingRpc()
     {
         _channelLock.lock();
@@ -382,6 +411,7 @@ public abstract class AMQChannel extends ShutdownNotifierComponent {
     {
         _channelLock.lock();
         try {
+            awaitNoOutstandingRpc(m);
             enqueueRpc(k);
             quiescingTransmit(m);
         } finally {
@@ -406,6 +436,7 @@ public abstract class AMQChannel extends ShutdownNotifierComponent {
     {
         _channelLock.lock();
         try {
+            awaitNoOutstandingRpc(m);
             enqueueAsyncRpc(m, future);
             quiescingTransmit(m);
         } finally {
