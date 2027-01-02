@@ -18,7 +18,7 @@ jobs:
   prepare:
     permissions:
       contents: write # pushes the release commits and the tag
-    uses: rabbitmq/java-release/.github/workflows/maven-prepare-release.yml@b937ae5671c2a04fb5fa2e9ca79b0b1e1abf748f # v1.1.0
+    uses: rabbitmq/java-release/.github/workflows/maven-prepare-release.yml@9c0c4faedee63f872311bc8e5d4f9d3464ad8493 # v1.2.0
     with:
       java-version: '8'
       setup-command: make deps
